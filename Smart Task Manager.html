@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smart Task Manager</title>
+<meta name="claude:search" content="A to-do app that ranks tasks with a max-heap priority queue and a scoring formula, explains why each task is ranked where it is, and supports undo through a stack. Includes filters, search, merge sort, an activity log built on a linked list, and live stats. Similar to Todoist or Linear in feel.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f7f7f5;--card:#fff;--tx:#1f2328;--mut:#6b7280;--bd:#e5e7eb;--ac:#4f46e5;--hi:#dc2626;--md:#d97706;--lo:#16a34a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#16171a;--card:#202226;--tx:#e8e9eb;--mut:#9aa0a6;--bd:#33363b;--ac:#818cf8;--hi:#f87171;--md:#fbbf24;--lo:#4ade80}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#16171a;--card:#202226;--tx:#e8e9eb;--mut:#9aa0a6;--bd:#33363b;--ac:#818cf8;--hi:#f87171;--md:#fbbf24;--lo:#4ade80}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+.w{max-width:880px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:22px;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--bd);background:var(--card);padding:6px 12px;border-radius:8px;transition:.15s}
+button:hover{border-color:var(--ac)}
+button:disabled{opacity:.4;cursor:default}
+.pr{background:var(--ac);color:#fff;border-color:var(--ac)}
+input,select,textarea{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:7px 10px;width:100%}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:18px 0}
+.st{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px}
+.st b{font-size:22px;display:block}.st span{color:var(--mut);font-size:12px}
+.bar{height:8px;background:var(--bd);border-radius:9px;overflow:hidden;margin-bottom:16px}
+.bar i{display:block;height:100%;background:var(--ac);transition:width .4s}
+form{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:16px}
+form .f{grid-column:1/-1}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.tools{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-bottom:12px}
+.t{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--lo);border-radius:12px;padding:12px;margin-bottom:8px;animation:in .2s}
+.t.High{border-left-color:var(--hi)}.t.Medium{border-left-color:var(--md)}
+.t.done .ti{text-decoration:line-through;color:var(--mut)}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+.row{display:flex;gap:10px;align-items:flex-start}
+.ti{font-weight:600}.m{color:var(--mut);font-size:13px}
+.why{font-size:12px;color:var(--ac);margin-top:4px}
+.tag{display:inline-block;background:var(--bg);border:1px solid var(--bd);border-radius:99px;padding:0 8px;font-size:12px;margin-right:4px}
+.acts{margin-left:auto;display:flex;gap:4px}
+.acts button{padding:3px 8px;font-size:13px}
+details{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-top:16px}
+summary{cursor:pointer;font-weight:600}
+li{font-size:13px;color:var(--mut)}
+.empty{text-align:center;color:var(--mut);padding:30px}
+@media(max-width:560px){.tools{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="w">
+<header><h1>Smart Task Manager</h1>
+<div><button id="undo" title="Undo last action">↶ Undo</button> <button id="theme">◐</button></div></header>
+
+<div class="stats" id="stats"></div>
+<div class="bar"><i id="pb" style="width:0"></i></div>
+
+<form id="f">
+<input class="f" id="title" placeholder="What needs doing?" required maxlength="120">
+<select id="prio"><option>High</option><option selected>Medium</option><option>Low</option></select>
+<input type="date" id="dl">
+<input id="cat" placeholder="Category" maxlength="30">
+<input id="tags" placeholder="Tags, comma separated">
+<textarea class="f" id="desc" rows="2" placeholder="Description (optional)"></textarea>
+<button class="pr f" id="sub">Add task</button>
+</form>
+
+<div class="tabs" id="tabs"></div>
+<div class="tools">
+<input id="q" placeholder="Search tasks (linear search)">
+<select id="sort"><option value="smart">Smart rank (heap)</option><option value="deadline">Deadline (merge sort)</option><option value="new">Newest (merge sort)</option></select>
+<select id="catf"><option value="">All categories</option></select>
+</div>
+<div id="list"></div>
+
+<details><summary>Activity log (linked list)</summary><ul id="log"></ul></details>
+<details><summary>DSA used in this app</summary><ul>
+<li>Max heap: smart ranking, insert and extract O(log n), build O(n log n), space O(n)</li>
+<li>Stack: undo for delete, complete and edit, push and pop O(1)</li>
+<li>HashMap (JS Map): task lookup by id, O(1) average</li>
+<li>Merge sort: deadline and newest sorting, O(n log n) time, O(n) space</li>
+<li>Linear search: title, tag and category match, O(n)</li>
+<li>Linked list: activity log, insert at head O(1)</li>
+</ul></details>
+</div>
+
+<script>
+// ---------- DSA ----------
+class MaxHeap{
+  constructor(key){this.a=[];this.key=key;this.cmp=0}
+  push(x){this.a.push(x);let i=this.a.length-1;
+    while(i>0){const p=(i-1)>>1;this.cmp++;if(this.key(this.a[p])>=this.key(this.a[i]))break;[this.a[p],this.a[i]]=[this.a[i],this.a[p]];i=p}}
+  pop(){const a=this.a;if(!a.length)return null;const top=a[0],last=a.pop();
+    if(a.length){a[0]=last;let i=0;
+      for(;;){let l=2*i+1,r=l+1,m=i;
+        if(l<a.length){this.cmp++;if(this.key(a[l])>this.key(a[m]))m=l}
+        if(r<a.length){this.cmp++;if(this.key(a[r])>this.key(a[m]))m=r}
+        if(m===i)break;[a[m],a[i]]=[a[i],a[m]];i=m}}
+    return top}
+  get size(){return this.a.length}
+}
+class Stack{constructor(max=30){this.a=[];this.max=max}
+  push(x){this.a.push(x);if(this.a.length>this.max)this.a.shift()}
+  pop(){return this.a.pop()}peek(){return this.a[this.a.length-1]}get size(){return this.a.length}}
+class LNode{constructor(v){this.v=v;this.next=null}}
+class LinkedList{constructor(){this.head=null;this.n=0}
+  addFirst(v){const x=new LNode(v);x.next=this.head;this.head=x;this.n++;if(this.n>40)this.trim()}
+  trim(){let c=this.head;for(let i=1;i<40&&c;i++)c=c.next;if(c){c.next=null;this.n=40}}
+  toArray(){const r=[];for(let c=this.head;c;c=c.next)r.push(c.v);return r}}
+function mergeSort(arr,cmp){
+  if(arr.length<2)return arr;const m=arr.length>>1,L=mergeSort(arr.slice(0,m),cmp),R=mergeSort(arr.slice(m),cmp),o=[];
+  let i=0,j=0;while(i<L.length&&j<R.length)o.push(cmp(L[i],R[j])<=0?L[i++]:R[j++]);
+  return o.concat(L.slice(i),R.slice(j))}
+function linearSearch(arr,pred){const r=[];for(const x of arr)if(pred(x))r.push(x);return r}
+
+// ---------- Scoring ----------
+const W={High:50,Medium:30,Low:10};
+const DAY=864e5;
+function dlTime(t){return t.deadline?new Date(t.deadline+"T23:59:59").getTime():null}
+function score(t){
+  let s=W[t.priority],why=[t.priority+" priority (+"+W[t.priority]+")"];
+  const d=dlTime(t);
+  if(d!==null){const h=(d-Date.now())/36e5;
+    if(h<0){s+=100;why.push("overdue (+100)")}
+    else if(h<24){s+=40;why.push("due within 24h (+40)")}
+    else if(h<72){s+=25;why.push("due within 3 days (+25)")}
+    else if(h<168){s+=10;why.push("due within a week (+10)")}
+    else why.push("deadline is far off (+0)")}
+  else why.push("no deadline (+0)");
+  return{s,why:why.join(", ")}}
+
+// ---------- State ----------
+const map=new Map(),undo=new Stack(),log=new LinkedList();
+let view="all",editId=null;
+const $=id=>document.getElementById(id);
+function save(){try{localStorage.setItem("stm",JSON.stringify([...map.values()]))}catch(e){}}
+function load(){try{const r=localStorage.getItem("stm");if(r)JSON.parse(r).forEach(t=>map.set(t.id,t))}catch(e){}
+  if(!map.size){const n=Date.now(),f=d=>new Date(n+d*DAY).toISOString().slice(0,10);
+    [["Submit DSA assignment","High",f(1),"College"],["Revise heap and stack notes","Medium",f(3),"College"],["Buy groceries","Low","","Home"]]
+    .forEach(([title,priority,deadline,category],i)=>{const id="t"+n+i;map.set(id,{id,title,description:"",priority,status:"pending",category,tags:[],deadline,createdAt:n+i,completedAt:null})})}}
+function note(s){log.addFirst(new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})+" · "+s)}
+const iso=d=>d.toISOString().slice(0,10);
+const today=()=>iso(new Date());
+const isOver=t=>t.status!=="done"&&dlTime(t)!==null&&dlTime(t)<Date.now();
+
+// ---------- Actions ----------
+function addOrEdit(e){e.preventDefault();
+  const tags=$("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
+  const data={title:$("title").value.trim(),description:$("desc").value.trim(),priority:$("prio").value,category:$("cat").value.trim(),tags,deadline:$("dl").value};
+  if(!data.title)return;
+  if(editId){const old=map.get(editId);undo.push({type:"edit",prev:{...old}});map.set(editId,{...old,...data});note("Edited “"+data.title+"”");editId=null;$("sub").textContent="Add task"}
+  else{const id="t"+Date.now();map.set(id,{id,...data,status:"pending",createdAt:Date.now(),completedAt:null});undo.push({type:"add",id});note("Added “"+data.title+"”")}
+  $("f").reset();$("prio").value="Medium";save();render()}
+function toggle(id){const t=map.get(id);undo.push({type:"edit",prev:{...t}});
+  const done=t.status!=="done";t.status=done?"done":"pending";t.completedAt=done?Date.now():null;
+  note((done?"Completed “":"Reopened “")+t.title+"”");save();render()}
+function progress(id){const t=map.get(id);undo.push({type:"edit",prev:{...t}});t.status="inprogress";note("Started “"+t.title+"”");save();render()}
+function del(id){const t=map.get(id);undo.push({type:"delete",task:{...t}});map.delete(id);note("Deleted “"+t.title+"”");save();render()}
+function startEdit(id){const t=map.get(id);editId=id;
+  $("title").value=t.title;$("desc").value=t.description;$("prio").value=t.priority;$("cat").value=t.category;$("tags").value=t.tags.join(", ");$("dl").value=t.deadline;
+  $("sub").textContent="Save changes";$("title").focus();window.scrollTo({top:0,behavior:"smooth"})}
+function doUndo(){const a=undo.pop();if(!a)return;
+  if(a.type==="delete"){map.set(a.task.id,a.task);note("Undid delete of “"+a.task.title+"”")}
+  else if(a.type==="edit"){map.set(a.prev.id,a.prev);note("Undid change to “"+a.prev.title+"”")}
+  else if(a.type==="add"){const t=map.get(a.id);if(t){map.delete(a.id);note("Undid add of “"+t.title+"”")}}
+  save();render()}
+
+// ---------- Render ----------
+const VIEWS=[["all","All"],["today","Today"],["upcoming","Upcoming"],["overdue","Overdue"],["done","Completed"],["high","High priority"]];
+function match(t){const td=today();
+  switch(view){
+    case"today":return t.status!=="done"&&t.deadline===td;
+    case"upcoming":return t.status!=="done"&&t.deadline>td;
+    case"overdue":return isOver(t);
+    case"done":return t.status==="done";
+    case"high":return t.priority==="High"&&t.status!=="done";
+    default:return true}}
+function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML}
+function render(){
+  const all=[...map.values()],td=today();
+  const done=all.filter(t=>t.status==="done").length,prog=all.filter(t=>t.status==="inprogress").length;
+  const over=all.filter(isOver).length,tod=all.filter(t=>t.deadline===td&&t.status!=="done").length;
+  const pct=all.length?Math.round(done/all.length*100):0;
+  $("stats").innerHTML=[["Total",all.length],["Done",done],["Pending",all.length-done-prog],["In progress",prog],["Overdue",over],["Due today",tod],["Complete",pct+"%"]]
+    .map(([k,v])=>`<div class="st"><b>${v}</b><span>${k}</span></div>`).join("");
+  $("pb").style.width=pct+"%";
+  $("tabs").innerHTML=VIEWS.map(([k,l])=>`<button data-v="${k}" class="${k===view?"on":""}">${l}</button>`).join("");
+  const cats=[...new Set(all.map(t=>t.category).filter(Boolean))],cur=$("catf").value;
+  $("catf").innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option ${c===cur?"selected":""}>${esc(c)}</option>`).join("");
+  const q=$("q").value.trim().toLowerCase(),cf=$("catf").value;
+  let items=linearSearch(all,t=>match(t)&&(!cf||t.category===cf)&&(!q||(t.title+" "+t.description+" "+t.tags.join(" ")+" "+t.category).toLowerCase().includes(q)));
+  const so=$("sort").value,sc=new Map();items.forEach(t=>sc.set(t.id,score(t)));
+  if(so==="smart"){const h=new MaxHeap(t=>sc.get(t.id).s+(t.status==="done"?-1000:0));items.forEach(t=>h.push(t));items=[];let x;while((x=h.pop()))items.push(x)}
+  else if(so==="deadline")items=mergeSort(items,(a,b)=>(dlTime(a)??Infinity)-(dlTime(b)??Infinity));
+  else items=mergeSort(items,(a,b)=>b.createdAt-a.createdAt);
+  $("list").innerHTML=items.length?items.map((t,i)=>{const s=sc.get(t.id);
+    return`<div class="t ${t.priority} ${t.status==="done"?"done":""}"><div class="row">
+    <input type="checkbox" style="width:auto;margin-top:5px" ${t.status==="done"?"checked":""} data-a="toggle" data-id="${t.id}" aria-label="Complete">
+    <div><div class="ti">${so==="smart"?"#"+(i+1)+" ":""}${esc(t.title)}</div>
+    <div class="m">${t.priority}${t.status==="inprogress"?" · in progress":""}${t.deadline?" · due "+t.deadline:""}${isOver(t)?" · <b style='color:var(--hi)'>overdue</b>":""}${t.category?" · "+esc(t.category):""}</div>
+    ${t.description?`<div class="m">${esc(t.description)}</div>`:""}
+    <div>${t.tags.map(g=>`<span class="tag">${esc(g)}</span>`).join("")}</div>
+    ${t.status!=="done"?`<div class="why">Score ${s.s}: ${s.why}</div>`:""}</div>
+    <div class="acts">${t.status==="pending"?`<button data-a="prog" data-id="${t.id}">Start</button>`:""}<button data-a="edit" data-id="${t.id}">Edit</button><button data-a="del" data-id="${t.id}">Delete</button></div></div></div>`}).join("")
+    :'<div class="empty">Nothing here yet. Add a task above.</div>';
+  $("undo").disabled=!undo.size;
+  const L=log.toArray();$("log").innerHTML=L.length?L.map(x=>`<li>${esc(x)}</li>`).join(""):"<li>No activity yet</li>"}
+
+$("f").addEventListener("submit",addOrEdit);
+$("undo").onclick=doUndo;
+$("tabs").onclick=e=>{const v=e.target.dataset.v;if(v){view=v;render()}};
+$("list").onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const id=b.dataset.id,a=b.dataset.a;
+  if(a==="toggle")toggle(id);else if(a==="del")del(id);else if(a==="edit")startEdit(id);else if(a==="prog")progress(id)};
+["q","sort","catf"].forEach(i=>$(i).addEventListener("input",render));
+$("theme").onclick=()=>{const r=document.documentElement,d=getComputedStyle(r).getPropertyValue("--bg").trim()==="#16171a";r.dataset.theme=d?"light":"dark"};
+load();render();
+</script>
+</body>
+</html>
